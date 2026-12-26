@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استعلام الرقم الوطني</title>
+<style>
+  :root{--navy:#0b1b33;--gold:#c2952a;--line:#e4e7ee;--bg:#f7f5f0;--muted:#6b7280}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"IBM Plex Sans Arabic",system-ui,Arial,sans-serif;background:var(--bg);color:#1b1f24;padding:32px 18px}
+  .wrap{max-width:440px;margin:0 auto}
+  .brand{background:linear-gradient(180deg,var(--navy),#16294a);color:#fff;border-radius:20px;padding:18px 22px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center}
+  .brand h1{margin:0;font-size:19px}
+  .brand small{color:#9db0c8;font-size:12px}
+  .card{background:#fff;border-radius:18px;padding:22px;border:1px solid var(--line);box-shadow:0 10px 30px rgba(11,27,51,.06)}
+  label{display:block;margin:14px 0 6px;font-size:14px;color:#3a4552}
+  input{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:10px;font-size:15px;outline:none;direction:ltr;text-align:right}
+  input:focus{border-color:var(--gold);box-shadow:0 0 0 3px #fbf5e6}
+  button{width:100%;margin-top:18px;padding:14px;border:0;border-radius:10px;background:var(--navy);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.6}
+  .err{color:#b23b3b;margin-top:12px;font-size:14px}
+  .result{margin-top:18px;padding:14px;border-radius:12px;background:#f0f7ff;border:1px solid #d6e6fb;font-size:14px;display:none}
+  .result.ok{background:#eefaf1;border-color:#bfe6c9}
+  .result.bad{background:#fdecec;border-color:#f9d6d6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <div><h1>استعلام الرقم الوطني</h1><small>تحقق من حالة التحديث</small></div>
+    <span style="font-size:22px">🔎</span>
+  </header>
+  <div class="card">
+    <label>كود التفعيل</label>
+    <input id="code" maxlength="6" placeholder="ABCDEF" required>
+    <label>الرقم الوطني (11 رقم)</label>
+    <input id="nid" maxlength="11" inputmode="numeric" placeholder="00123456789" required>
+    <div id="err" class="err"></div>
+    <button id="go">استعلام</button>
+    <div id="res" class="result"></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+$('go').onclick = async () => {
+  $('err').textContent = ''; $('res').style.display = 'none';
+  const code = $('code').value.trim().toUpperCase();
+  const nid = $('nid').value.trim();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return $('err').textContent = 'الكود يجب أن يكون 6 أحرف/أرقام';
+  if (!/^\d{11}$/.test(nid)) return $('err').textContent = 'الرقم الوطني يجب أن يكون 11 رقماً';
+  $('go').disabled = true; $('go').textContent = 'جاري الاستعلام...';
+  const r = await fetch('/api/check', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,nid})});
+  const j = await r.json();
+  if (!r.ok) { $('go').disabled = false; $('go').textContent = 'استعلام'; return $('err').textContent = j.error || 'خطأ'; }
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    const rr = await fetch('/api/check/' + j.id);
+    const jj = await rr.json();
+    if (jj.status === 'done' && jj.result) {
+      const res = jj.result;
+      const box = $('res'); box.style.display = 'block';
+      if (res.status === 'updated') {
+        box.className = 'result ok';
+        box.innerHTML = '<b>محدّث ✅</b><br>الاسم: ' + (res.name || '—');
+      } else {
+        box.className = 'result bad';
+        box.innerHTML = '<b>غير محدّث / غير موجود ❌</b><br>الرقم: ' + res.nid;
+      }
+      $('go').disabled = false; $('go').textContent = 'استعلام';
+      return;
+    }
+  }
+  $('go').disabled = false; $('go').textContent = 'استعلام';
+  $('err').textContent = 'انتهت المهلة';
+};
+</script>
+</body>
+</html>

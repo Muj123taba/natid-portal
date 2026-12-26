@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة التحكم</title>
+<style>
+  body{font-family:system-ui,Arial;background:#f7f5f0;margin:0;padding:20px;color:#1b1f24}
+  h1{font-size:20px;margin:0 0 14px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
+  .stat{background:#fff;border-radius:12px;padding:14px;text-align:center;border:1px solid #e4e7ee}
+  .stat b{display:block;font-size:22px;color:#0b1b33}
+  .stat span{font-size:12px;color:#6b7280}
+  .card{background:#fff;border-radius:14px;padding:18px;border:1px solid #e4e7ee;margin-bottom:16px}
+  label{display:block;margin:10px 0 6px;font-size:13px;color:#3a4552}
+  input,select{width:100%;padding:10px;border:1px solid #e4e7ee;border-radius:8px;font-size:14px;outline:none;box-sizing:border-box}
+  button{padding:10px 16px;border:0;border-radius:8px;background:#0b1b33;color:#fff;cursor:pointer;font-size:14px}
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e4e7ee}
+  th,td{padding:8px 10px;border-bottom:1px solid #eef1f6;font-size:13px;text-align:right}
+  th{background:#0b1b33;color:#fff}
+  code{background:#f0f2f5;padding:2px 6px;border-radius:4px;font-size:12px}
+  .ok{color:#1c7c3c}.bad{color:#b23b3b}
+</style>
+</head>
+<body>
+<h1>لوحة التحكم — استعلام الرقم الوطني</h1>
+<div class="grid">
+  <div class="stat"><b id="s_total">0</b><span>إجمالي الطلبات</span></div>
+  <div class="stat"><b id="s_done">0</b><span>مكتملة</span></div>
+  <div class="stat"><b id="s_codes">0</b><span>أكواد نشطة</span></div>
+</div>
+
+<div class="card">
+  <label>مفتاح الأدمن (X-Admin-Key)</label>
+  <input id="key" value="admin-secret-change-me" type="password">
+  <button onclick="load()">تحميل</button>
+</div>
+
+<div class="card">
+  <h3>توليد أكواد</h3>
+  <label>العدد</label><input id="cnt" type="number" value="5" min="1" max="100">
+  <label>الحد الأقصى للاستخدامات</label><input id="mu" type="number" value="1" min="1">
+  <button onclick="gen()">توليد</button>
+  <div id="gen_out" style="margin-top:10px"></div>
+</div>
+
+<div class="card">
+  <h3>الطلبات</h3>
+  <button onclick="load()">تحديث</button>
+  <table id="reqs"><thead><tr><th>ID</th><th>الرقم</th><th>الحالة</th><th>النتيجة</th><th></th></tr></thead><tbody></tbody></table>
+</div>
+
+<div class="card">
+  <h3>الأكواد</h3>
+  <table id="codes"><thead><tr><th>الكود</th><th>استخدامات</th><th>الحالة</th><th></th></tr></thead><tbody></tbody></table>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const key = () => $('key').value;
+
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({'x-admin-key': key(), 'Content-Type': 'application/json'}, opts.headers || {});
+  const r = await fetch(path, opts);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'error');
+  return j;
+}
+
+async function load() {
+  try {
+    const s = await api('/api/admin/stats');
+    $('s_total').textContent = s.total_requests;
+    $('s_done').textContent = s.completed;
+    $('s_codes').textContent = s.active_codes;
+
+    const reqs = await api('/api/admin/requests');
+    $('reqs').querySelector('tbody').innerHTML = reqs.map(r => {
+      const res = r.result ? JSON.parse(r.result) : {};
+      const done = r.status === 'done';
+      return '<tr>' +
+        '<td><code>' + r.id.slice(0,8) + '</code></td>' +
+        '<td>' + r.nid + '</td>' +
+        '<td class="' + (done ? 'ok' : '') + '">' + r.status + '</td>' +
+        '<td>' + (done ? (res.name || '—') + ' (' + (res.status||'') + ')' : '') + '</td>' +
+        '<td>' + (done ? '' : '<button onclick="complete(\'' + r.id + '\',\'' + r.nid + '\')">إكمال</button>') + '</td>' +
+      '</tr>';
+    }).join('');
+
+    const codes = await api('/api/admin/codes');
+    $('codes').querySelector('tbody').innerHTML = codes.map(c => '<tr>' +
+      '<td><code>' + c.code + '</code></td>' +
+      '<td>' + c.uses + ' / ' + c.max_uses + '</td>' +
+      '<td>' + (c.active ? '✅ نشط' : '❌ موقوف') + '</td>' +
+      '<td><button onclick="toggle(\'' + c.code + '\',' + (c.active ? 0 : 1) + ')">' + (c.active ? 'إيقاف' : 'تشغيل') + '</button></td>' +
+    '</tr>').join('');
+  } catch (e) { alert(e.message); }
+}
+
+async function gen() {
+  try {
+    const j = await api('/api/admin/codes', {method:'POST', body: JSON.stringify({count: +$('cnt').value, max_uses: +$('mu').value})});
+    $('gen_out').innerHTML = j.codes.map(c => '<code style="display:inline-block;margin:4px;padding:6px 10px;background:#eef4ff;border-radius:6px">' + c + '</code>').join('');
+    load();
+  } catch (e) { alert(e.message); }
+}
+
+async function toggle(code, active) {
+  try { await api('/api/admin/codes/toggle', {method:'POST', body: JSON.stringify({code, active})}); load(); }
+  catch (e) { alert(e.message); }
+}
+
+async function complete(id, nid) {
+  const name = prompt('الاسم الكامل:');
+  if (!name) return;
+  const status = confirm('محدّث؟') ? 'updated' : 'not_updated';
+  try {
+    await api('/api/admin/requests/' + id + '/complete', {
+      method: 'POST',
+      body: JSON.stringify({ nid, name, status, worker_id: 'manual' })
+    });
+    load();
+  } catch (e) { alert(e.message); }
+}
+
+load();
+</script>
+</body>
+</html>
